@@ -6,6 +6,7 @@ import '../app_controller.dart';
 import '../l10n/app_strings.dart';
 import '../models/course.dart';
 import '../models/player_state.dart';
+import '../models/word_card_example.dart';
 import '../services/speech_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_shell.dart';
@@ -584,6 +585,73 @@ class _GameScreenState extends State<GameScreen> {
   }
 }
 
+/// Context sentence for the active word.
+///
+/// Unsolved words render a mandatory blank, and every other unsolved answer
+/// that appears in the sentence is masked by [buildWordCardExample] before it
+/// reaches this widget.
+class _ExampleSentence extends StatelessWidget {
+  const _ExampleSentence({required this.example, required this.t});
+
+  final WordCardExample example;
+  final AppStrings t;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+    decoration: BoxDecoration(
+      color: const Color(0x33100000),
+      borderRadius: BorderRadius.circular(12),
+      border: Border.all(color: const Color(0x24FFE7B0)),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          t('game.example'),
+          style: const TextStyle(
+            fontSize: 10,
+            fontWeight: FontWeight.w900,
+            letterSpacing: 1.1,
+            color: Color(0xADFFE7B0),
+          ),
+        ),
+        const SizedBox(height: 3),
+        Text.rich(
+          TextSpan(
+            style: const TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+              height: 1.45,
+              color: Color(0xE6FFFFFF),
+            ),
+            children: [
+              TextSpan(text: example.before),
+              TextSpan(
+                text: example.blank,
+                style: TextStyle(
+                  fontWeight: FontWeight.w900,
+                  backgroundColor: example.cloze
+                      ? null
+                      : const Color(0x3DFFFFFF),
+                  decoration: example.cloze
+                      ? TextDecoration.underline
+                      : TextDecoration.none,
+                  decorationStyle: example.cloze
+                      ? TextDecorationStyle.dashed
+                      : TextDecorationStyle.solid,
+                  decorationColor: const Color(0xCCFFE7B0),
+                ),
+              ),
+              TextSpan(text: example.after),
+            ],
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
 class _BoardColumn extends StatelessWidget {
   const _BoardColumn({
     required this.level,
@@ -733,6 +801,13 @@ class _ClueColumn extends StatelessWidget {
         : activeWord.chineseClue;
     final vocabulary = bundle.vocabulary[activeWord.id];
     final activeSolved = solved.contains(activeWord.id);
+    final example = buildWordCardExample(
+      level: level,
+      word: activeWord,
+      solvedWordIds: solved,
+      levelCompleted: complete,
+      vocabulary: vocabulary,
+    );
     return TrailCard(
       padding: const EdgeInsets.all(16),
       child: Column(
@@ -896,6 +971,10 @@ class _ClueColumn extends StatelessWidget {
                     height: 1.45,
                   ),
                 ),
+                if (example != null) ...[
+                  const SizedBox(height: 10),
+                  _ExampleSentence(example: example, t: t),
+                ],
                 const SizedBox(height: 12),
                 Text(
                   t.sourceLabel(activeWord.source, track: track),
@@ -924,23 +1003,6 @@ class _ClueColumn extends StatelessWidget {
                     '${t('game.chineseMeaning')}: ${activeWord.chineseClue}',
                     style: const TextStyle(height: 1.45),
                   ),
-                  if (vocabulary.example.isNotEmpty) ...[
-                    const SizedBox(height: 5),
-                    Text.rich(
-                      TextSpan(
-                        children: [
-                          TextSpan(
-                            text: '${t('game.example')}: ',
-                            style: const TextStyle(fontWeight: FontWeight.w800),
-                          ),
-                          TextSpan(
-                            text: vocabulary.example,
-                            style: const TextStyle(fontStyle: FontStyle.italic),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
                 ],
               ],
             ),

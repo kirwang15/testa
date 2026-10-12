@@ -40,12 +40,31 @@ npm run build
 npm run start
 ```
 
+The production client installs as a standalone offline app. Open it once while
+online, then use it without a network: `/manifest.json` and `/sw.js` cache the
+app shell and every curriculum bundle you touch. Open **Install** (or Add to
+Home Screen) to keep it alongside native apps.
+
+## Two clients
+
+A change to presentation, learning logic, save shape, or copy belongs in **both**
+clients in the same commit: this Next.js app, and the Flutter app under
+`word_trail_flutter/`. Nothing enforces that automatically, so see
+[dual-track development](docs/dual-track-development.md) for the file map, the
+parity rule, and the known gaps.
+
+```bash
+npm run verify   # content, tests, typecheck, web build, boundaries, dart analyze
+npm run ship     # verify + Android APK + APK gate
+```
+
+`ship` is what to run when a change is done: it leaves behind a gate-checked
+APK. `verify` skips the APK build, which costs a few extra minutes.
+
 ## Verification commands
 
 ```bash
-npm test
-npm run typecheck
-npm run build
+npm run verify
 npm run test:e2e
 git diff --check
 npm audit
@@ -58,6 +77,14 @@ Build and verify the private Android release artifact with:
 ```bash
 npm run build:android-apk
 ```
+
+The Flutter curriculum under `word_trail_flutter/assets/content/` is generated,
+and its level bundles and catalog are not committed. `npm run build:android-apk`
+runs generation first, so it always works. Running `flutter build apk` directly
+on a fresh clone fails with `unable to find directory entry in pubspec.yaml`
+until `npm run generate:content-runtime` has been run once. Do not work around
+it by creating an empty `levels/` directory: the build then succeeds while
+packaging an APK with no level data.
 
 The command produces one APK containing `armeabi-v7a` and `arm64-v8a`, rejects
 `x86_64` or any unexpected ABI, and fails unless the artifact is smaller than
@@ -85,6 +112,7 @@ src/content/vocabulary/      Offline curriculum sources and editorial overlays
 src/lib/                     Pure game, learning, review, and generation engines
 store/                       Zustand profile-aware persistence
 public/content/runtime/      Generated per-level/per-word browser bundles (ignored)
+word_trail_flutter/assets/content/  Generated Flutter curriculum (levels and catalog ignored; assessment tracked)
 e2e/                         Playwright friend-demo journeys
 tests/                       Node unit, migration, content, and boundary tests
 types/                       Shared public contracts
@@ -144,11 +172,11 @@ Wrong and clue reasons remain until the learner correctly spells the item in `/r
 
 ## Local save format
 
-The persisted store is version 3:
+The persisted store is version 4:
 
 ```ts
 type ProfiledGameProgress = {
-  storageVersion: 3;
+  storageVersion: 4;
   contentVersion: string;
   profiles: Record<string, PlayerProfile>;
   activeProfileId: string;
@@ -156,7 +184,12 @@ type ProfiledGameProgress = {
 };
 ```
 
-Version 1 and 2 saves migrate idempotently. Malformed data recovers into a safe local profile. A future or conflicting version enters read-only recovery and is never overwritten. Storage parse and quota errors are caught and surfaced without a white screen. See [Save migration v3](docs/save-migration-v3.md).
+Version 1, 2, and 3 saves migrate idempotently. A pre-v4 save keeps its tutorial
+progress marked complete, so an existing learner is never sent through the
+first-run coaching again. Malformed data recovers into a safe local profile. A
+future or conflicting version enters read-only recovery and is never
+overwritten. Storage parse and quota errors are caught and surfaced without a
+white screen. See [Save migration v4](docs/save-migration-v4.md).
 
 ## Language and accessibility
 
@@ -171,4 +204,4 @@ Version 1 and 2 saves migrate idempotently. Malformed data recovers into a safe 
 
 Automated and browser QA cover onboarding, compact home, first level, clue switching, completion, Replay reward protection, map, due-review empty state, parent metrics, and settings. The comparison against the supplied handwritten reference is documented in [design-qa.md](design-qa.md).
 
-Before inviting friends, use [Friend demo checklist](docs/friend-demo-checklist.md). Before public or commercial release, obtain appropriate content rights and complete human semantic/age review. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Before inviting friends, use [Friend demo checklist](docs/friend-demo-checklist.md). Human review, content rights, and production signing for a public release are tracked in [Release readiness](docs/release-readiness.md); none of them is complete. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

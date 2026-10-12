@@ -9,6 +9,7 @@ import 'models/assessment.dart';
 import 'models/course.dart';
 import 'models/player_state.dart';
 import 'services/local_store.dart';
+import 'services/review_scheduler.dart';
 import 'services/vocabulary_assessment_engine.dart';
 
 enum StorageStatus {
@@ -29,7 +30,12 @@ class AppController extends ChangeNotifier {
        assessmentRepository = assessmentRepository ?? AssessmentRepository(),
        _store = store ?? LocalStore();
 
-  static const storageVersion = 6;
+  /*
+   * 7 added masteryLevel/correctCount to review entries. A version 6 save is
+   * read with both defaulted to 0, which is exactly the pre-ladder behaviour,
+   * so old saves migrate without losing a due date.
+   */
+  static const storageVersion = 7;
   static const defaultCurriculumId = 'nce-1997';
 
   final CourseRepository repository;
@@ -112,6 +118,7 @@ class AppController extends ChangeNotifier {
       if (version != 3 &&
           version != 4 &&
           version != 5 &&
+          version != 6 &&
           version != storageVersion) {
         throw const FormatException('Unsupported legacy Flutter save');
       }
@@ -488,8 +495,32 @@ class AppController extends ChangeNotifier {
       firstTryCorrect:
           current.firstTryCorrect + (!wasSolved && firstTry ? 1 : 0),
     );
-    _replaceActive(profile.copyWith(levels: levels));
+    /*
+     * A correct answer feeds the spaced-repetition ladder. Skipping this was
+     * the gap against the web client: solved words never came back, so the
+     * only things ever reviewed were the ones the learner already failed.
+     *
+     * The softened flag is derived here rather than passed in by the caller,
+     * exactly as the web `applyWordSubmission` derives it from
+     * `wordReceivedHint(...)`. One source of truth means a screen cannot
+     * forget it.
+     */
+    final review = _scheduleReview(
+      profile.review,
+      levelId: levelId,
+      wordId: wordId,
+      outcome: outcomeForCorrectAnswer(
+        softened: current.hintedWordIds.contains(wordId),
+      ),
+      // A hinted solve still counts as a correct answer; only mastery is held.
+      countsAsCorrect: true,
+    );
+    _replaceActive(profile.copyWith(levels: levels, review: review));
   }
+
+  /// Whether [wordId] has had a letter revealed by a hint in [levelId].
+  bool wordReceivedHint(String levelId, String wordId) =>
+      activeProfile?.levels[levelId]?.hintedWordIds.contains(wordId) ?? false;
 
   void recordWrong({required String levelId, required String wordId}) {
     final profile = activeProfile;
@@ -499,14 +530,11 @@ class AppController extends ChangeNotifier {
     levels[levelId] = current.copyWith(
       wrongAttempts: current.wrongAttempts + 1,
     );
-    final review = Map<String, ReviewDebt>.of(profile.review);
-    final previous = review[wordId];
-    review[wordId] = ReviewDebt(
-      wordId: wordId,
+    final review = _scheduleReview(
+      profile.review,
       levelId: levelId,
-      dueAt: DateTime.now().add(const Duration(days: 1)),
-      wrongCount: (previous?.wrongCount ?? 0) + 1,
-      hintCount: previous?.hintCount ?? 0,
+      wordId: wordId,
+      outcome: ReviewOutcome.wrong,
     );
     _replaceActive(profile.copyWith(levels: levels, review: review));
   }
@@ -516,17 +544,68 @@ class AppController extends ChangeNotifier {
     if (profile == null) return;
     final levels = Map<String, LevelProgress>.of(profile.levels);
     final current = levels[levelId] ?? const LevelProgress();
-    levels[levelId] = current.copyWith(hintCount: current.hintCount + 1);
-    final review = Map<String, ReviewDebt>.of(profile.review);
+    levels[levelId] = current.copyWith(
+      hintCount: current.hintCount + 1,
+      hintedWordIds: {...current.hintedWordIds, wordId},
+    );
+    /*
+     * Web parity: `updateWordProgressAfterHint` only reschedules a word that
+     * already has history. A word that was hinted but never actually answered
+     * must not manufacture review debt, or abandoning a level would fill the
+     * review queue with words the learner never attempted.
+     */
+    final previous = profile.review[wordId];
+    final hasHistory =
+        previous != null &&
+        (previous.correctCount > 0 || previous.masteryLevel > 0);
+    final review = hasHistory
+        ? _scheduleReview(
+            profile.review,
+            levelId: levelId,
+            wordId: wordId,
+            outcome: ReviewOutcome.hint,
+          )
+        : profile.review;
+    _replaceActive(profile.copyWith(levels: levels, review: review));
+  }
+
+  /// Applies one outcome to a word's review entry, creating it if needed.
+  ///
+  /// [countsAsCorrect] defaults to "the ladder was advanced by a clean correct
+  /// answer". A hint-assisted correct answer must override it to `true`: the
+  /// web engine routes it through `markWordCorrect(..., {softened: true})`,
+  /// which still tallies `correctCount` and only holds `masteryLevel` back.
+  /// Without the override a softened solve would look like a word with no
+  /// history, and a later hint would decline to reschedule it.
+  Map<String, ReviewDebt> _scheduleReview(
+    Map<String, ReviewDebt> review, {
+    required String levelId,
+    required String wordId,
+    required ReviewOutcome outcome,
+    bool? countsAsCorrect,
+  }) {
     final previous = review[wordId];
-    review[wordId] = ReviewDebt(
+    final schedule = scheduleReview(
+      now: DateTime.now(),
+      masteryLevel: previous?.masteryLevel ?? 0,
+      outcome: outcome,
+    );
+    final next = Map<String, ReviewDebt>.of(review);
+    next[wordId] = ReviewDebt(
       wordId: wordId,
       levelId: levelId,
-      dueAt: previous?.dueAt ?? DateTime.now().add(const Duration(days: 1)),
-      wrongCount: previous?.wrongCount ?? 0,
-      hintCount: (previous?.hintCount ?? 0) + 1,
+      dueAt: schedule.dueAt,
+      masteryLevel: schedule.masteryLevel,
+      correctCount:
+          (previous?.correctCount ?? 0) +
+          ((countsAsCorrect ?? outcome == ReviewOutcome.correct) ? 1 : 0),
+      wrongCount:
+          (previous?.wrongCount ?? 0) +
+          (outcome == ReviewOutcome.wrong ? 1 : 0),
+      hintCount:
+          (previous?.hintCount ?? 0) + (outcome == ReviewOutcome.hint ? 1 : 0),
     );
-    _replaceActive(profile.copyWith(levels: levels, review: review));
+    return next;
   }
 
   void completeLevel(CourseLevel level) {
@@ -556,10 +635,41 @@ class AppController extends ChangeNotifier {
     );
   }
 
+  /// Spelled correctly in `/review`. Mastery advances and the word moves out
+  /// along the ladder rather than being dropped: deleting it (the old
+  /// behaviour) meant a word left review forever after one success.
   void completeReview(String wordId) {
     final profile = activeProfile;
-    if (profile == null || !profile.review.containsKey(wordId)) return;
-    final review = Map<String, ReviewDebt>.of(profile.review)..remove(wordId);
+    final debt = profile?.review[wordId];
+    if (profile == null || debt == null) return;
+    _replaceActive(
+      profile.copyWith(
+        review: _scheduleReview(
+          profile.review,
+          levelId: debt.levelId,
+          wordId: wordId,
+          outcome: ReviewOutcome.correct,
+        ),
+      ),
+    );
+  }
+
+  /// Missed inside `/review`. Mastery drops, but the due date is left alone on
+  /// purpose so the word stays in today's queue until it is spelled right.
+  void recordReviewMistake(String wordId) {
+    final profile = activeProfile;
+    final debt = profile?.review[wordId];
+    if (profile == null || debt == null) return;
+    final schedule = scheduleReview(
+      now: debt.dueAt,
+      masteryLevel: debt.masteryLevel,
+      outcome: ReviewOutcome.wrong,
+    );
+    final review = Map<String, ReviewDebt>.of(profile.review);
+    review[wordId] = debt.copyWith(
+      masteryLevel: schedule.masteryLevel,
+      wrongCount: debt.wrongCount + 1,
+    );
     _replaceActive(profile.copyWith(review: review));
   }
 

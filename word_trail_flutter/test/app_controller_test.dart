@@ -129,7 +129,7 @@ void main() {
   });
 
   test(
-    'v3 migrates to v6 without losing progress, review, coins or age',
+    'v3 migrates to v7 without losing progress, review, coins or age',
     () async {
       final dueAt = DateTime.utc(2026, 8, 1).toIso8601String();
       final raw = jsonEncode({
@@ -189,12 +189,12 @@ void main() {
         dueAt,
       );
       expect(profile.activeDates, {'2026-07-31'});
-      expect(jsonDecode(store.value!)['storageVersion'], 6);
+      expect(jsonDecode(store.value!)['storageVersion'], 7);
       expect(jsonDecode(store.value!)['contentVersion'], 'test-catalog-v1');
     },
   );
 
-  test('v4 migrates to v6 with assessment fields empty', () async {
+  test('v4 migrates to v7 with assessment fields empty', () async {
     final store = MemoryStore(
       jsonEncode({
         'storageVersion': 4,
@@ -227,10 +227,10 @@ void main() {
     expect(controller.activeAssessmentSession, isNull);
     expect(controller.assessmentHistory, isEmpty);
     expect(controller.activeProfile!.tutorialProgress.isCompleted, isTrue);
-    expect(jsonDecode(store.value!)['storageVersion'], 6);
+    expect(jsonDecode(store.value!)['storageVersion'], 7);
   });
 
-  test('v5 migrates to v6 with existing users tutorial-complete', () async {
+  test('v5 migrates to v7 with existing users tutorial-complete', () async {
     final dueAt = DateTime.utc(2026, 8, 20).toIso8601String();
     final historicalAssessment = AssessmentSession(
       selectedAnchor: AssessmentAnchor.kaoyan,
@@ -313,7 +313,7 @@ void main() {
     );
     expect(controller.assessmentHistory.single.bankVersion, 'legacy-bank-v1');
     expect(controller.assessmentHistory.single.estimate, 6800);
-    expect(jsonDecode(store.value!)['storageVersion'], 6);
+    expect(jsonDecode(store.value!)['storageVersion'], 7);
   });
 
   test(
@@ -705,8 +705,162 @@ void main() {
       'nce-1997-cat',
       'ielts-nawl-v1-data',
     });
+    /*
+     * A word spelled correctly in /review climbs the ladder and stays in the
+     * queue on a later rung. It used to be deleted outright, which meant one
+     * success took a word out of review forever.
+     */
     controller.completeReview('nce-1997-cat');
-    expect(controller.activeProfile!.review.keys, {'ielts-nawl-v1-data'});
+    expect(controller.activeProfile!.review.keys, {
+      'nce-1997-cat',
+      'ielts-nawl-v1-data',
+    });
+    final reviewed = controller.activeProfile!.review['nce-1997-cat']!;
+    expect(reviewed.masteryLevel, 1);
+    expect(reviewed.correctCount, 1);
+    expect(reviewed.isDue(DateTime.now()), isFalse);
+    expect(
+      reviewed.dueAt.difference(DateTime.now()).inHours,
+      greaterThan(20),
+    );
+  });
+
+  test('a clean solve schedules the word instead of dropping it', () async {
+    final controller = testController();
+    await controller.initialize();
+    controller.createProfile(
+      nickname: 'Scheduler',
+      ageBand: AgeBand.allAges,
+      uiLanguage: UiLanguage.english,
+    );
+
+    controller.recordCorrect(
+      levelId: 'nce-1997-b1-level-001',
+      wordId: 'nce-1997-cat',
+      firstTry: true,
+    );
+
+    final debt = controller.activeProfile!.review['nce-1997-cat']!;
+    expect(debt.masteryLevel, 1);
+    expect(debt.correctCount, 1);
+    expect(debt.wrongCount, 0);
+    expect(debt.isMastered, isFalse);
+    expect(controller.dueReviewCount, 0);
+  });
+
+  test('a hint holds mastery and returns the word one rung early', () async {
+    final controller = testController();
+    await controller.initialize();
+    controller.createProfile(
+      nickname: 'Hinted',
+      ageBand: AgeBand.allAges,
+      uiLanguage: UiLanguage.english,
+    );
+
+    controller.recordHint(
+      levelId: 'nce-1997-b1-level-001',
+      wordId: 'nce-1997-cat',
+    );
+    // A hint on a word with no history must not invent review debt.
+    expect(controller.activeProfile!.review, isEmpty);
+    expect(
+      controller.progressFor('nce-1997-b1-level-001').hintedWordIds,
+      {'nce-1997-cat'},
+    );
+
+    // Once the word has history, a hint reschedules it one rung early.
+    controller.recordCorrect(
+      levelId: 'nce-1997-b1-level-001',
+      wordId: 'nce-1997-cat',
+      firstTry: false,
+    );
+    final debt = controller.activeProfile!.review['nce-1997-cat']!;
+    // Mastery is held back, but the answer still counts as correct: the web
+    // engine tallies softened answers through `markWordCorrect` too.
+    expect(debt.masteryLevel, 0);
+    expect(debt.correctCount, 1);
+    expect(debt.hintCount, 1);
+
+    // That tally is what leaves history behind, so a later hint reschedules
+    // the word instead of being ignored.
+    controller.recordHint(
+      levelId: 'nce-1997-b1-level-001',
+      wordId: 'nce-1997-cat',
+    );
+    final rescheduled = controller.activeProfile!.review['nce-1997-cat']!;
+    expect(rescheduled.hintCount, 2);
+    expect(rescheduled.masteryLevel, 0);
+  });
+
+  test('missed reviews keep their due date and lose mastery', () async {
+    final controller = testController();
+    await controller.initialize();
+    controller.createProfile(
+      nickname: 'Mistaker',
+      ageBand: AgeBand.allAges,
+      uiLanguage: UiLanguage.english,
+    );
+    controller.recordCorrect(
+      levelId: 'nce-1997-b1-level-001',
+      wordId: 'nce-1997-cat',
+      firstTry: true,
+    );
+    controller.completeReview('nce-1997-cat');
+    final before = controller.activeProfile!.review['nce-1997-cat']!;
+    expect(before.masteryLevel, 2);
+
+    controller.recordReviewMistake('nce-1997-cat');
+    final after = controller.activeProfile!.review['nce-1997-cat']!;
+    expect(after.masteryLevel, 1);
+    expect(after.wrongCount, before.wrongCount + 1);
+    expect(after.dueAt, before.dueAt);
+  });
+
+  test('a v6 save keeps due dates and starts mastery at zero', () async {
+    final dueAt = DateTime.utc(2026, 8, 20).toIso8601String();
+    final store = MemoryStore(
+      jsonEncode({
+        'storageVersion': 6,
+        'contentVersion': 'test-catalog-v1',
+        'activeProfileId': 'profile-v6',
+        'profiles': {
+          'profile-v6': {
+            'id': 'profile-v6',
+            'nickname': 'Pre-ladder learner',
+            'ageBand': '3+',
+            'uiLanguage': 'zh-CN',
+            'clueLanguage': 'en',
+            'createdAt': DateTime.utc(2026, 8, 2).toIso8601String(),
+            'activeCurriculumId': 'nce-1997',
+            'hasSeenGettingStarted': true,
+            'coins': 12,
+            'levels': {},
+            'review': {
+              'nce-1997-cat': {
+                'wordId': 'nce-1997-cat',
+                'levelId': 'nce-1997-b1-level-001',
+                'dueAt': dueAt,
+                'wrongCount': 2,
+                'hintCount': 1,
+              },
+            },
+            'activeDates': const <String>[],
+          },
+        },
+      }),
+    );
+    final controller = testController(store);
+
+    await controller.initialize();
+    await Future<void>.delayed(Duration.zero);
+
+    final debt = controller.activeProfile!.review['nce-1997-cat']!;
+    expect(debt.masteryLevel, 0);
+    expect(debt.correctCount, 0);
+    expect(debt.wrongCount, 2);
+    expect(debt.hintCount, 1);
+    expect(debt.dueAt.toUtc().toIso8601String(), dueAt);
+    expect(jsonDecode(store.value!)['storageVersion'], 7);
   });
 
   test('profiles keep progress isolated', () async {

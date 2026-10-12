@@ -6,6 +6,16 @@ export default defineConfig({
   forbidOnly: true,
   retries: 0,
   reporter: [["list"], ["html", { open: "never" }]],
+  /*
+   * Playwright's default assertion budget is 5s. A level screen has to
+   * navigate, rehydrate the game store from localStorage, fetch its runtime
+   * bundle through the service worker and render before the grid assertion
+   * can pass, and the suite runs five browser contexts against one local
+   * server. 5s flakes under that load without saying anything about the
+   * product. 10s keeps the happy path just as fast while giving the loaded
+   * case room, at the cost of tolerating a genuine 5-10s regression.
+   */
+  expect: { timeout: 10_000 },
   use: {
     baseURL: "http://127.0.0.1:3000",
     trace: "retain-on-failure",

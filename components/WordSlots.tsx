@@ -4,6 +4,7 @@ import { Bookmark, CheckCircle2, Languages, Volume2 } from "lucide-react";
 import { getActiveCluePresentation } from "@/lib/clue-presentation";
 import { getCellsForWord, getCellKey } from "@/lib/game";
 import {
+  getWordCardExample,
   getWordCardPresentation,
   sanitizeLevelPresentationText
 } from "@/lib/word-card-presentation";
@@ -88,6 +89,7 @@ export function WordSlots({
     activeWord.source
   );
   const cells = getCellsForWord(activeWord);
+  const example = getWordCardExample(level, activeWord, progress, vocabulary);
 
   return (
     <div className="rounded-[1.25rem] border border-amber-100/15 bg-black/20 p-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] sm:p-4">
@@ -235,9 +237,13 @@ export function WordSlots({
                 </button>
               ) : null}
             </div>
-            {vocabulary?.examples[0] ? (
+            {example ? (
               <p className="mt-3 text-sm font-semibold leading-6 opacity-90">
-                {vocabulary.examples[0]}
+                {example.before}
+                <span className="rounded bg-white/25 px-1 font-black text-white">
+                  {example.blank}
+                </span>
+                {example.after}
               </p>
             ) : null}
             <dl className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
@@ -289,9 +295,25 @@ export function WordSlots({
             </div>
           </div>
         ) : (
-          <p className="mt-2 rounded-xl border border-current/15 bg-black/15 px-3 py-2 text-sm font-bold leading-6 sm:mt-4 sm:px-4 sm:py-3 sm:text-base sm:leading-7">
-            {safeText(cluePresentation.text)}
-          </p>
+          <div className="mt-2 sm:mt-4">
+            <p className="rounded-xl border border-current/15 bg-black/15 px-3 py-2 text-sm font-bold leading-6 sm:px-4 sm:py-3 sm:text-base sm:leading-7">
+              {safeText(cluePresentation.text)}
+            </p>
+            {example ? (
+              <div className="mt-2 rounded-xl border border-current/15 bg-black/10 px-3 py-2 sm:px-4 sm:py-3">
+                <p className="text-[10px] font-black uppercase tracking-[0.12em] opacity-65">
+                  {safeText(t("game.example"))}
+                </p>
+                <p className="mt-1 text-sm font-semibold leading-6 opacity-90 sm:text-base">
+                  {example.before}
+                  <span className="mx-0.5 inline-block min-w-[3.5rem] border-b-2 border-dashed border-current text-center align-baseline font-black">
+                    {example.blank}
+                  </span>
+                  {example.after}
+                </p>
+              </div>
+            ) : null}
+          </div>
         )}
 
         <div className="mt-4 hidden flex-wrap gap-1.5 sm:flex" aria-hidden="true">

@@ -165,6 +165,11 @@ test("clue language is single-language and the unresolved answer stays out of DO
   expect(beforeToggle.bodyText).not.toMatch(/\bWHAT\b/i);
   expect(beforeToggle.attributeLeak).toBe(false);
 
+  // The example sentence supplies context with the answer blanked, never the
+  // spelling itself.
+  await expect(page.getByText("例句", { exact: true })).toBeVisible();
+  expect(beforeToggle.bodyText).toMatch(/____/);
+
   await page.getByRole("button", { name: "显示中文提示" }).click();
   await expect(page.getByText("什么", { exact: true })).toBeVisible();
   await expect(page.getByText("Question word asking for a thing", { exact: true })).toHaveCount(0);

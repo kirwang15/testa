@@ -56,6 +56,63 @@ export function sanitizeLevelPresentationText(
   );
 }
 
+export const WORD_CARD_CLOZE = "____";
+
+/**
+ * Sentinel used while sanitizing so the blank slot can never be mistaken for a
+ * real word by the answer-scrubbing pass, and so a later occurrence of the same
+ * spelling is handled explicitly instead of leaking.
+ */
+const CLOZE_SENTINEL = "\u0000";
+
+export type WordCardExample = {
+  before: string;
+  blank: string;
+  after: string;
+  cloze: boolean;
+};
+
+/**
+ * One sentence of context with the target word removed. While the word is
+ * unsolved the blank is mandatory: the caller cannot opt into showing the
+ * answer, and every remaining occurrence of the spelling is scrubbed too. Once
+ * the word is solved the sentence is shown in full with the word intact.
+ */
+export function getWordCardExample(
+  level: Level,
+  word: TargetWord,
+  progress: LevelProgress,
+  vocabulary: VocabularyWord | undefined
+): WordCardExample | undefined {
+  const example = (vocabulary?.examples ?? []).find(
+    (candidate) => typeof candidate === "string" && candidate.trim().length > 0
+  );
+  if (!example) {
+    return undefined;
+  }
+
+  const pattern = new RegExp(`\\b${escapeRegExp(word.word)}\\b`, "i");
+  const match = example.match(pattern);
+  if (!match) {
+    return undefined;
+  }
+
+  // Reuse the sentence's own spelling so a solved word is not re-inserted in
+  // the grid's uppercase answer form ("The CAT sat" reads wrong).
+  const solved = progress.completed || progress.foundWords.includes(word.id);
+  const marked = example.replace(pattern, CLOZE_SENTINEL);
+  const scrubbed =
+    sanitizeLevelPresentationText(level, progress, marked) ?? marked;
+  const [before, after = ""] = scrubbed.split(CLOZE_SENTINEL);
+
+  return {
+    before,
+    after,
+    blank: solved ? match[0] : WORD_CARD_CLOZE,
+    cloze: !solved
+  };
+}
+
 export function findUnsolvedAnswerCollisions(
   level: Level,
   progress: LevelProgress,

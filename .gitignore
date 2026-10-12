@@ -6,3 +6,13 @@ public/content/runtime
 tsconfig.tsbuildinfo
 playwright-report
 test-results
+
+# WorkBuddy project data (memory, session artifacts). Not source.
+.workbuddy/
+
+# Flutter runtime curriculum: rebuilt by `npm run generate:content-runtime`.
+# `assets/content/assessment/` stays tracked on purpose: it is produced by the
+# separate `npm run generate:assessment` and is read straight off disk by
+# `flutter test`.
+word_trail_flutter/assets/content/levels/
+word_trail_flutter/assets/content/catalog.json

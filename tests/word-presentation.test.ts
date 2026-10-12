@@ -5,11 +5,12 @@ import {
   buildLevelPresentation,
   buildSafeVocabularyPreviews,
   findUnsolvedAnswerCollisions,
+  getWordCardExample,
   getWordCardPresentation,
   isVocabularyAnswerSafeToDisplay,
   sanitizePresentationTextForAnswers
 } from "../lib/word-card-presentation";
-import type { Level, TargetWord } from "../types/game";
+import type { Level, TargetWord, VocabularyWord } from "../types/game";
 
 const targetWord: TargetWord = {
   id: "cat",
@@ -195,5 +196,100 @@ describe("word card presentation", () => {
     assert.equal(previews[0]?.title, "Locked clue 1");
     assert.equal(previews[0]?.wordLabel, undefined);
     assert.equal(previews[0]?.englishMeaning?.includes("CAT"), false);
+  });
+});
+
+describe("word card example", () => {
+  const catVocabulary: VocabularyWord = {
+    id: "v-cat",
+    bookId: "book",
+    unitId: "unit",
+    word: "CAT",
+    displayText: "CAT",
+    examples: ["The cat sat on the mat."],
+    tags: []
+  };
+
+  test("blanks the target spelling while the word is unsolved", () => {
+    const example = getWordCardExample(
+      level,
+      targetWord,
+      createEmptyLevelProgress(),
+      catVocabulary
+    );
+
+    assert.ok(example);
+    assert.equal(example.cloze, true);
+    assert.equal(example.blank, "____");
+    assert.equal(example.before, "The ");
+    assert.equal(example.after, " sat on the mat.");
+    assert.equal(`${example.before}${example.after}`.toLowerCase().includes("cat"), false);
+  });
+
+  test("restores the whole sentence once the word is solved", () => {
+    const example = getWordCardExample(
+      level,
+      targetWord,
+      { ...createEmptyLevelProgress(), foundWords: [targetWord.id] },
+      catVocabulary
+    );
+
+    assert.ok(example);
+    assert.equal(example.cloze, false);
+    // The sentence keeps its own lowercase form instead of the grid's uppercase answer.
+    assert.equal(example.blank, "cat");
+    assert.equal(`${example.before}${example.blank}${example.after}`, "The cat sat on the mat.");
+  });
+
+  test("never lets a revealed sentence expose a co-target that is still unsolved", () => {
+    const sharedLevel: Level = {
+      ...level,
+      id: "shared-example-level",
+      grid: { rows: 2, cols: 4 },
+      targetWords: [
+        targetWord,
+        { ...targetWord, id: "mat", word: "MAT", start: { row: 1, col: 0 } }
+      ]
+    };
+    const example = getWordCardExample(
+      sharedLevel,
+      targetWord,
+      { ...createEmptyLevelProgress(), foundWords: [targetWord.id] },
+      catVocabulary
+    );
+
+    assert.ok(example);
+    assert.equal(example.blank, "cat");
+    assert.equal(example.after.toLowerCase().includes("mat"), false);
+    assert.equal(example.after.includes("•••"), true);
+  });
+
+  test("matches the spelling case-insensitively and inside quotes", () => {
+    const example = getWordCardExample(
+      level,
+      targetWord,
+      createEmptyLevelProgress(),
+      { ...catVocabulary, examples: ['You can use "cat" in a short sentence.'] }
+    );
+
+    assert.ok(example);
+    assert.equal(example.before, 'You can use "');
+    assert.equal(example.after, '" in a short sentence.');
+  });
+
+  test("returns nothing when no sentence carries the spelling", () => {
+    assert.equal(
+      getWordCardExample(
+        level,
+        targetWord,
+        createEmptyLevelProgress(),
+        { ...catVocabulary, examples: ["Something unrelated."] }
+      ),
+      undefined
+    );
+    assert.equal(
+      getWordCardExample(level, targetWord, createEmptyLevelProgress(), undefined),
+      undefined
+    );
   });
 });

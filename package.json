@@ -7,15 +7,20 @@
     "dev": "npm run generate:content-runtime && next dev",
     "generate:content-runtime": "rm -rf .content-dist && tsc -p tsconfig.content.json && node scripts/check-assessment-bank.cjs && node scripts/generate-mobile-curriculum.cjs && node scripts/generate-runtime-content.cjs && rm -rf .content-dist",
     "generate:assessment": "node scripts/generate-assessment-bank.cjs && rm -rf .content-dist && tsc -p tsconfig.content.json && node scripts/generate-assessment-parity-fixtures.cjs && node scripts/check-assessment-bank.cjs && rm -rf .content-dist",
-    "build": "npm run generate:content-runtime && next build && npm run check:bundle-boundaries",
+    "build": "npm run generate:content-runtime && npm run build:web",
+    "build:web": "next build && npm run check:bundle-boundaries",
     "build:android-apk": "npm run generate:content-runtime && cd word_trail_flutter && flutter build apk --release --target-platform android-arm,android-arm64 && cd .. && node scripts/check-android-apk.cjs word_trail_flutter/build/app/outputs/flutter-apk/app-release.apk",
     "check:bundle-boundaries": "node scripts/check-bundle-boundaries.cjs",
     "check:assessment": "rm -rf .content-dist && tsc -p tsconfig.content.json && node scripts/check-assessment-bank.cjs && rm -rf .content-dist",
     "check:android-apk": "node scripts/check-android-apk.cjs word_trail_flutter/build/app/outputs/flutter-apk/app-release.apk",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "test": "npm run generate:content-runtime && rm -rf .test-dist && tsc -p tsconfig.test.json && node --test .test-dist/tests/*.test.js",
-    "test:e2e": "playwright test"
+    "test": "npm run generate:content-runtime && npm run test:unit",
+    "test:unit": "rm -rf .test-dist && tsc -p tsconfig.test.json && node --test .test-dist/tests/*.test.js",
+    "check:dart": "cd word_trail_flutter && flutter analyze",
+    "test:e2e": "playwright test",
+    "verify": "npm run generate:content-runtime && npm run test:unit && npm run typecheck && npm run build:web && npm run check:dart",
+    "ship": "npm run verify && npm run build:android-apk"
   },
   "dependencies": {
     "lucide-react": "^1.23.0",

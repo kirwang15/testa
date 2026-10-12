@@ -156,13 +156,44 @@ test("a real browser assessment finishes in 52–80 silent screens", async ({ pa
       has: page.locator("span.text-coral")
     }).first();
     const resultHeading = page.getByRole("heading", { name: "你的词汇量范围" });
-    await expect(yes.or(choiceA).or(resultHeading)).toBeVisible();
-    if (await resultHeading.isVisible()) break;
-    const answer = (await yes.isVisible()) ? yes : choiceA;
+
+    // The run can end between reading a word and answering it: the final
+    // response is recorded, the result route starts rendering, and the answer
+    // buttons are still in the DOM but disabled. Waiting on visibility alone
+    // latches onto that disabled control, and the click then blocks until the
+    // test times out even though the quiz is already over. Wait for a control
+    // that is actually answerable, or for the result screen, whichever lands
+    // first.
+    let nextAction: "done" | "yes" | "choice" | "waiting" = "waiting";
+    await expect
+      .poll(
+        async () => {
+          if (await resultHeading.isVisible()) return (nextAction = "done");
+          if ((await yes.isVisible()) && (await yes.isEnabled())) return (nextAction = "yes");
+          if ((await choiceA.isVisible()) && (await choiceA.isEnabled())) {
+            return (nextAction = "choice");
+          }
+          return (nextAction = "waiting");
+        },
+        { timeout: 30_000 }
+      )
+      .not.toBe("waiting");
+    // TypeScript cannot see the assignment made inside the poll callback, so it
+    // still narrows `nextAction` to its initial "waiting". Assert the full union
+    // back before branching on it.
+    const action = nextAction as "done" | "yes" | "choice" | "waiting";
+    if (action === "done") break;
+
+    const answer = action === "yes" ? yes : choiceA;
     const classBefore = await answer.getAttribute("class");
     await answer.click();
-    expect(await answer.getAttribute("class")).toBe(classBefore);
-    await expect(page.getByText(/回答正确|回答错误|正确答案/)).toHaveCount(0);
+
+    // Answering the last question navigates away and detaches the button, so
+    // the silent-feedback assertions only apply while the quiz is on screen.
+    if (!page.url().endsWith("/assessment/result")) {
+      expect(await answer.getAttribute("class")).toBe(classBefore);
+      await expect(page.getByText(/回答正确|回答错误|正确答案/)).toHaveCount(0);
+    }
     await page.waitForTimeout(220);
   }
 

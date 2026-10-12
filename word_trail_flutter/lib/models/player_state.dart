@@ -1,4 +1,5 @@
 import 'assessment.dart';
+import '../services/review_scheduler.dart';
 
 enum UiLanguage { english, chinese }
 
@@ -121,6 +122,7 @@ class LevelProgress {
     this.wrongAttempts = 0,
     this.hintCount = 0,
     this.firstTryCorrect = 0,
+    this.hintedWordIds = const <String>{},
   });
 
   final Set<String> solvedWordIds;
@@ -132,6 +134,14 @@ class LevelProgress {
   final int hintCount;
   final int firstTryCorrect;
 
+  /// Words whose letters were revealed by a hint in this level.
+  ///
+  /// Mirrors the web client's `LevelProgress.hintedWordIds`: it is persisted
+  /// per level, so a word hinted in an earlier attempt still counts as
+  /// hint-assisted the next time it is spelled. That flag is what stops a
+  /// hint-assisted answer from advancing spaced-repetition mastery.
+  final Set<String> hintedWordIds;
+
   LevelProgress copyWith({
     Set<String>? solvedWordIds,
     bool? completed,
@@ -141,6 +151,7 @@ class LevelProgress {
     int? wrongAttempts,
     int? hintCount,
     int? firstTryCorrect,
+    Set<String>? hintedWordIds,
   }) => LevelProgress(
     solvedWordIds: solvedWordIds ?? this.solvedWordIds,
     completed: completed ?? this.completed,
@@ -150,6 +161,7 @@ class LevelProgress {
     wrongAttempts: wrongAttempts ?? this.wrongAttempts,
     hintCount: hintCount ?? this.hintCount,
     firstTryCorrect: firstTryCorrect ?? this.firstTryCorrect,
+    hintedWordIds: hintedWordIds ?? this.hintedWordIds,
   );
 
   Map<String, dynamic> toJson() => {
@@ -161,6 +173,7 @@ class LevelProgress {
     'wrongAttempts': wrongAttempts,
     'hintCount': hintCount,
     'firstTryCorrect': firstTryCorrect,
+    'hintedWordIds': hintedWordIds.toList(),
   };
 
   factory LevelProgress.fromJson(Map<String, dynamic> json) => LevelProgress(
@@ -177,6 +190,9 @@ class LevelProgress {
       0,
       99999,
     ),
+    hintedWordIds: (json['hintedWordIds'] as List<dynamic>? ?? const [])
+        .whereType<String>()
+        .toSet(),
   );
 }
 
@@ -187,6 +203,8 @@ class ReviewDebt {
     required this.dueAt,
     this.wrongCount = 0,
     this.hintCount = 0,
+    this.correctCount = 0,
+    this.masteryLevel = 0,
   });
 
   final String wordId;
@@ -194,8 +212,32 @@ class ReviewDebt {
   final DateTime dueAt;
   final int wrongCount;
   final int hintCount;
+  final int correctCount;
+
+  /// Spaced-repetition mastery, 0-5, shared with the web client. Missing on
+  /// saves written before storageVersion 7 and defaults to 0 there.
+  final int masteryLevel;
 
   bool isDue(DateTime now) => !dueAt.isAfter(now);
+
+  bool get isMastered => masteryLevel >= masteredWordLevel;
+
+  ReviewDebt copyWith({
+    String? levelId,
+    DateTime? dueAt,
+    int? wrongCount,
+    int? hintCount,
+    int? correctCount,
+    int? masteryLevel,
+  }) => ReviewDebt(
+    wordId: wordId,
+    levelId: levelId ?? this.levelId,
+    dueAt: dueAt ?? this.dueAt,
+    wrongCount: wrongCount ?? this.wrongCount,
+    hintCount: hintCount ?? this.hintCount,
+    correctCount: correctCount ?? this.correctCount,
+    masteryLevel: masteryLevel ?? this.masteryLevel,
+  );
 
   Map<String, dynamic> toJson() => {
     'wordId': wordId,
@@ -203,6 +245,8 @@ class ReviewDebt {
     'dueAt': dueAt.toUtc().toIso8601String(),
     'wrongCount': wrongCount,
     'hintCount': hintCount,
+    'correctCount': correctCount,
+    'masteryLevel': masteryLevel,
   };
 
   factory ReviewDebt.fromJson(Map<String, dynamic> json) => ReviewDebt(
@@ -213,6 +257,10 @@ class ReviewDebt {
         DateTime.now(),
     wrongCount: (json['wrongCount'] as num? ?? 0).toInt().clamp(0, 99999),
     hintCount: (json['hintCount'] as num? ?? 0).toInt().clamp(0, 99999),
+    correctCount: (json['correctCount'] as num? ?? 0).toInt().clamp(0, 99999),
+    masteryLevel: (json['masteryLevel'] as num? ?? 0)
+        .toInt()
+        .clamp(0, maxMasteryLevel),
   );
 }
 

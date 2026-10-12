@@ -183,6 +183,13 @@ class _ReviewScreenState extends State<ReviewScreen> {
 
   void _check(_ReviewPrompt prompt, int total, AppStrings t) {
     if (_answerController.text.trim().toUpperCase() != prompt.word.word) {
+      /*
+       * Matches the web `/review` path: a miss drops mastery but leaves the due
+       * date alone, so the word stays in today's queue until it is spelled
+       * right. Previously this only flipped the error label, which meant
+       * failing a review cost the learner nothing at all.
+       */
+      widget.controller.recordReviewMistake(prompt.word.id);
       setState(() => _wrong = true);
       return;
     }
