@@ -5,7 +5,7 @@ import { ArrowLeft, BrainCircuit, LockKeyhole } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
-  loadAssessmentBank,
+  loadAssessmentBank, loadAssessmentBankForVersion,
   loadAssessmentState,
   reconcileAssessmentState,
   saveAssessmentState,
@@ -40,13 +40,11 @@ export function WebAssessmentIntro() {
 
   useEffect(() => {
     const controller = new AbortController();
-    loadAssessmentBank(controller.signal)
-      .then((loaded) => {
+    loadAssessmentBank(controller.signal, "expanded")
+      .then(async (loaded) => {
         const stored = loadAssessmentState(profile.id);
-        const reconciled = reconcileAssessmentState(stored, loaded.bankVersion);
-        if (stored.active && !reconciled.active) {
-          saveAssessmentState(profile.id, reconciled);
-        }
+        const activeBank = stored.active && stored.active.bankVersion !== loaded.bankVersion ? await loadAssessmentBankForVersion(stored.active.bankVersion, controller.signal) : loaded;
+        const reconciled = reconcileAssessmentState(stored, activeBank.bankVersion);
         setBank(loaded);
         setActive(reconciled.active);
         setStatus("ready");
@@ -132,7 +130,7 @@ export function WebAssessmentIntro() {
                 ? t("unavailable")
                 : t("start")}
           </button>
-          <p className="mt-4 text-center text-xs font-bold text-ink/55">{t("note")}</p>
+          <p className="mt-4 text-center text-sm font-medium leading-relaxed text-ink/75">{t("note")}</p>
         </section>
       </div>
     </main>

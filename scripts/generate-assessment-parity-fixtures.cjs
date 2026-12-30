@@ -81,14 +81,15 @@ function buildFixture(bank) {
 }
 
 if (require.main === module) {
+  const expanded = process.argv.includes('--expanded');
   const bank = JSON.parse(readFileSync(resolve(
     root,
-    'word_trail_flutter/assets/content/assessment/bank-v1.json',
+    expanded ? 'word_trail_flutter/assets/content/assessment/bank-v2.json' : 'word_trail_flutter/assets/content/assessment/bank-v1.json',
   ), 'utf8'));
   const fixture = buildFixture(bank);
   const output = resolve(
     root,
-    'word_trail_flutter/assets/content/assessment/policy-v2-parity-fixtures.json',
+    expanded ? 'word_trail_flutter/assets/content/assessment/expanded-parity-fixtures.json' : 'word_trail_flutter/assets/content/assessment/policy-v2-parity-fixtures.json',
   );
   mkdirSync(resolve(output, '..'), { recursive: true });
   writeFileSync(output, `${JSON.stringify(fixture)}\n`, 'utf8');

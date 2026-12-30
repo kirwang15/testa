@@ -16,6 +16,24 @@ class AssessmentRepository {
 
   Future<AssessmentBank> _loadBank() async {
     final source = await _assetBundle.loadString(bankPath);
-    return AssessmentBank.decode(source);
+    final bank = AssessmentBank.decode(source);
+    if (bank.generatorVersion != 'assessment-bank-generator-v2') {
+      throw const FormatException('Unexpected legacy assessment bank');
+    }
+    return bank;
+  }
+
+  Future<AssessmentBank>? _expandedBankFuture;
+  Future<AssessmentBank> loadExpandedBank() =>
+      _expandedBankFuture ??= _loadExpandedBank();
+  Future<AssessmentBank> _loadExpandedBank() async {
+    final source = await _assetBundle.loadString(
+      'assets/content/assessment/bank-v2.json',
+    );
+    final bank = AssessmentBank.decode(source);
+    if (bank.generatorVersion != 'assessment-bank-generator-v3-expanded') {
+      throw const FormatException('Unexpected expanded assessment bank');
+    }
+    return bank;
   }
 }

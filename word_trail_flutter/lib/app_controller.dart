@@ -42,6 +42,7 @@ class AppController extends ChangeNotifier {
   final AssessmentRepository assessmentRepository;
   final LocalStore _store;
   AssessmentBank? _assessmentBank;
+  final Map<String, AssessmentBank> _assessmentBanks = {};
   VocabularyAssessmentEngine? _assessmentEngine;
   bool _assessmentPaused = false;
 
@@ -91,6 +92,10 @@ class AppController extends ChangeNotifier {
       await Future.wait([
         repository.loadCatalog(),
         assessmentRepository.loadBank().then((bank) {
+          _assessmentBanks[bank.bankVersion] = bank;
+        }),
+        assessmentRepository.loadExpandedBank().then((bank) {
+          _assessmentBanks[bank.bankVersion] = bank;
           _assessmentBank = bank;
         }),
       ]);
@@ -128,8 +133,9 @@ class AppController extends ChangeNotifier {
         final parsed = PlayerProfile.fromJson(value as Map<String, dynamic>);
         final activeAssessmentMatches =
             parsed.activeAssessmentSession == null ||
-            parsed.activeAssessmentSession!.bankVersion ==
-                _assessmentBank!.bankVersion;
+            _assessmentBanks.containsKey(
+              parsed.activeAssessmentSession!.bankVersion,
+            );
         if (!activeAssessmentMatches) {
           discardedIncompatibleAssessment = true;
         }
@@ -167,6 +173,13 @@ class AppController extends ChangeNotifier {
           ),
         );
       });
+      if (discardedIncompatibleAssessment) {
+        _profiles = {};
+        _activeProfileId = null;
+        storageStatus = StorageStatus.contentUnavailable;
+        notifyListeners();
+        return;
+      }
       final requestedActive = json['activeProfileId'] as String?;
       _activeProfileId = _profiles.containsKey(requestedActive)
           ? requestedActive
@@ -271,8 +284,10 @@ class AppController extends ChangeNotifier {
   Future<void> startAssessment(AssessmentAnchor anchor) async {
     final profile = activeProfile;
     if (profile == null) return;
-    final bank = _assessmentBank ?? await assessmentRepository.loadBank();
+    final bank =
+        _assessmentBank ?? await assessmentRepository.loadExpandedBank();
     _assessmentBank = bank;
+    _assessmentBanks[bank.bankVersion] = bank;
     final startedAt = DateTime.now();
     _assessmentEngine = VocabularyAssessmentEngine(
       bank: bank,
@@ -698,8 +713,8 @@ class AppController extends ChangeNotifier {
   }
 
   void _rebuildAssessmentEngine() {
-    final bank = _assessmentBank;
     final session = activeAssessmentSession;
+    final bank = session == null ? null : _assessmentBanks[session.bankVersion];
     if (bank == null || session == null) {
       _assessmentEngine = null;
       return;

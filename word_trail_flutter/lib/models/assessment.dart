@@ -405,22 +405,24 @@ class AssessmentBank {
   }
 
   void _validate() {
+    final isExpanded =
+        generatorVersion == 'assessment-bank-generator-v3-expanded';
     if (schemaVersion != 2 ||
         policyVersion != 2 ||
         !bankVersion.startsWith('assessment-proxy-v2-') ||
         estimateMin != 0 ||
         estimateMax != 20000 ||
         calibrationStatus != 'proxy-v1' ||
-        generatorVersion != 'assessment-bank-generator-v2' ||
+        (generatorVersion != 'assessment-bank-generator-v2' && !isExpanded) ||
         !RegExp(r'^[a-f0-9]{64}$').hasMatch(sourceHash) ||
         bankVersion != 'assessment-proxy-v2-${sourceHash.substring(0, 16)}' ||
         anchors.length != AssessmentAnchor.values.length ||
         anchors.map((item) => item.anchor).toSet().length != anchors.length ||
-        items.length != 1440 ||
+        items.length != realItems.length + 240 ||
         items.map((item) => item.itemId).toSet().length != items.length ||
         items.map((item) => item.lemmaId).toSet().length != items.length ||
         items.map((item) => item.spelling).toSet().length != items.length ||
-        realItems.length != 1200 ||
+        realItems.length != (isExpanded ? 1346 : 1200) ||
         pseudowordItems.length != 240) {
       throw const FormatException('Invalid assessment bank manifest');
     }
@@ -431,7 +433,10 @@ class AssessmentBank {
       final pseudoCount = pseudowordItems
           .where((item) => item.frequencyBand == band)
           .length;
-      if (realCount != 60 || pseudoCount != 12) {
+      final expectedRealCount =
+          (band * realItems.length + 19) ~/ 20 -
+          ((band - 1) * realItems.length + 19) ~/ 20;
+      if (realCount != expectedRealCount || pseudoCount != 12) {
         throw FormatException('Invalid assessment frequency band: $band');
       }
     }

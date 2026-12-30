@@ -11,8 +11,10 @@ const outputDirectory = path.join(
   root,
   'word_trail_flutter/assets/content/assessment',
 );
-const outputPath = path.join(outputDirectory, 'bank-v1.json');
-const generatorVersion = 'assessment-bank-generator-v2';
+const expanded = process.argv.includes('--expanded');
+const outputPath = process.env.ASSESSMENT_OUTPUT || path.join(outputDirectory, expanded ? 'bank-v2.json' : 'bank-v1.json');
+const generatorVersion = expanded ? 'assessment-bank-generator-v3-expanded' : 'assessment-bank-generator-v2';
+const bandForIndex = (index, total) => Math.floor((index * 20) / total) + 1;
 const broadPhaseRules = Object.freeze({
   totalItems: 20,
   realItems: 16,
@@ -126,7 +128,7 @@ function collectWords() {
   if (words.length < 1200) {
     throw new Error(`Assessment needs 1200 eligible lemmas; found ${words.length}`);
   }
-  return words.slice(0, 1200);
+  return expanded ? words : words.slice(0, 1200);
 }
 
 function buildOptions(word, bandWords, allWords) {
@@ -138,8 +140,8 @@ function buildOptions(word, bandWords, allWords) {
         candidate.meaning !== word.meaning,
     )
     .sort((left, right) => {
-      const leftBand = Math.floor(allWords.indexOf(left) / 60) + 1;
-      const rightBand = Math.floor(allWords.indexOf(right) / 60) + 1;
+      const leftBand = bandForIndex(wordRanks.get(left), allWords.length);
+      const rightBand = bandForIndex(wordRanks.get(right), allWords.length);
       const distance =
         Math.abs(leftBand - bandWords.band) -
         Math.abs(rightBand - bandWords.band);
@@ -224,11 +226,12 @@ function tagsForBand(band, curriculumId) {
 }
 
 const words = collectWords();
+const wordRanks = new Map(words.map((word, index) => [word, index]));
 const realItems = words.map((word, index) => {
-  const band = Math.floor(index / 60) + 1;
+  const band = bandForIndex(index, words.length);
   const choices = buildOptions(word, { band }, words);
   return {
-    itemId: `assessment-real-${String(index + 1).padStart(4, '0')}`,
+    itemId: `assessment-${expanded ? 'v2-' : ''}real-${String(index + 1).padStart(4, '0')}`,
     lemmaId: word.lemmaId,
     itemType: 'realWord',
     spelling: word.spelling,
@@ -249,14 +252,14 @@ const realItems = words.map((word, index) => {
 const unavailable = loadDictionary(words.map((word) => word.spelling));
 const pseudowordItems = [];
 for (let band = 1; band <= 20; band += 1) {
-  const bandWords = words.slice((band - 1) * 60, band * 60);
+  const bandWords = words.slice(Math.ceil(((band - 1) * words.length) / 20), Math.ceil((band * words.length) / 20));
   for (let offset = 0; offset < 12; offset += 1) {
     const base = bandWords[(offset * 5 + band) % bandWords.length];
     const spelling = pseudowordFrom(base.spelling, offset, unavailable);
     const ordinal = (band - 1) * 12 + offset + 1;
     pseudowordItems.push({
-      itemId: `assessment-pseudo-${String(ordinal).padStart(3, '0')}`,
-      lemmaId: `assessment-pseudo-lemma-${String(ordinal).padStart(3, '0')}`,
+      itemId: `assessment-${expanded ? 'v2-' : ''}pseudo-${String(ordinal).padStart(3, '0')}`,
+      lemmaId: `assessment-${expanded ? 'v2-' : ''}pseudo-lemma-${String(ordinal).padStart(3, '0')}`,
       itemType: 'pseudoword',
       spelling,
       frequencyBand: band,

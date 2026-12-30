@@ -118,8 +118,8 @@ export {
   type AssessmentStoredState
 } from "./web-assessment-storage";
 
-export async function loadAssessmentBank(signal?: AbortSignal) {
-  const response = await fetch("/content/assessment/bank-v1.json", {
+export async function loadAssessmentBank(signal?: AbortSignal, kind: "legacy" | "expanded" = "legacy") {
+  const response = await fetch(kind === "expanded" ? "/content/assessment/bank-v2.json" : "/content/assessment/bank-v1.json", {
     credentials: "same-origin",
     signal
   });
@@ -129,7 +129,7 @@ export async function loadAssessmentBank(signal?: AbortSignal) {
     candidate.schemaVersion !== 2 ||
     candidate.policyVersion !== 2 ||
     !candidate.bankVersion.startsWith("assessment-proxy-v2-") ||
-    candidate.generatorVersion !== "assessment-bank-generator-v2" ||
+    candidate.generatorVersion !== (kind === "expanded" ? "assessment-bank-generator-v3-expanded" : "assessment-bank-generator-v2") ||
     !/^[a-f0-9]{64}$/.test(candidate.sourceHash) ||
     candidate.bankVersion !==
       `assessment-proxy-v2-${candidate.sourceHash.slice(0, 16)}` ||
@@ -148,13 +148,20 @@ export async function loadAssessmentBank(signal?: AbortSignal) {
     candidate.stoppingRules.relativeEstimateChangeThreshold !== 0.03 ||
     candidate.stoppingRules.stableEstimateChanges !== 6 ||
     candidate.stoppingRules.informationThreshold !== 0.08 ||
-    candidate.items.length !== 1440 ||
-    candidate.items.filter((item) => item.itemType === "realWord").length !== 1200 ||
+    candidate.items.length !== (kind === "expanded" ? 1586 : 1440) ||
+    candidate.items.filter((item) => item.itemType === "realWord").length !== (kind === "expanded" ? 1346 : 1200) ||
     candidate.items.filter((item) => item.itemType === "pseudoword").length !== 240
   ) {
     throw new Error("Assessment bank failed validation");
   }
   return candidate;
+}
+export async function loadAssessmentBankForVersion(bankVersion: string, signal?: AbortSignal) {
+  const expanded = await loadAssessmentBank(signal, "expanded");
+  if (expanded.bankVersion === bankVersion) return expanded;
+  const legacy = await loadAssessmentBank(signal, "legacy");
+  if (legacy.bankVersion === bankVersion) return legacy;
+  throw new Error("Assessment bank version unavailable");
 }
 
 export function startAssessment(

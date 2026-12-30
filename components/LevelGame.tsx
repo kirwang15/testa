@@ -1013,15 +1013,7 @@ function ResolvedLevelGame({ level, returnTo }: ResolvedLevelGameProps) {
                   onClear={clearWord}
                   sanitizeText={safeText}
                 />
-                <p className="mt-2 text-center text-xs font-bold text-amber-100/75">
-                  {safeText(
-                    activeProfile.ageBand === "7-9"
-                      ? t("game.youngGuide")
-                      : activeProfile.ageBand === "10-12"
-                        ? t("game.middleGuide")
-                        : t("game.teenGuide")
-                  )}
-                </p>
+
               </div>
 
               <div className="order-3 flex justify-center md:flex-col md:items-center">
@@ -1066,10 +1058,7 @@ function ResolvedLevelGame({ level, returnTo }: ResolvedLevelGameProps) {
                   <h2 className="text-2xl font-black text-white">
                     {safeText(t("game.currentClue"))}
                   </h2>
-                  <p className="mt-1 text-sm font-semibold text-amber-50/78">
-                    {safeText(t("game.clueGuide"))}
-                  </p>
-                </div>
+                  </div>
                 <div className="rounded-full border border-amber-100/20 bg-black/30 px-3 py-1 text-sm font-black text-amber-50">
                   {progress.foundWords.length}/{level.targetWords.length}
                 </div>

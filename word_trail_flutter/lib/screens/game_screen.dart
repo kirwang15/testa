@@ -862,14 +862,15 @@ class _ClueColumn extends StatelessWidget {
                       t('game.currentClue'),
                       style: Theme.of(context).textTheme.titleLarge,
                     ),
-                    Text(
-                      detailMode ? t('game.detailMode') : t('game.selectClue'),
-                      style: const TextStyle(
-                        color: Color(0xBFFFE7B0),
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
+                    if (detailMode)
+                      Text(
+                        t('game.detailMode'),
+                        style: const TextStyle(
+                          color: Color(0xBFFFE7B0),
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
-                    ),
                   ],
                 ),
               ),

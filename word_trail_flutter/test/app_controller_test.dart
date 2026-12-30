@@ -1,10 +1,13 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/services.dart';
 import 'package:word_trail_app/app_controller.dart';
 import 'package:word_trail_app/models/assessment.dart';
 import 'package:word_trail_app/models/player_state.dart';
 import 'package:word_trail_app/services/local_store.dart';
+import 'package:word_trail_app/data/assessment_repository.dart';
+import 'package:word_trail_app/services/vocabulary_assessment_engine.dart';
 
 import 'support/test_course_data.dart';
 
@@ -38,6 +41,26 @@ AppController testController([MemoryStore? store]) => AppController(
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  test('expanded loader rejects legacy asset', () async {
+    final legacySource = await rootBundle.loadString(
+      'assets/content/assessment/bank-v1.json',
+    );
+    final repo = AssessmentRepository(
+      assetBundle: MemoryAssetBundle({
+        'assets/content/assessment/bank-v2.json': legacySource,
+      }),
+    );
+    await expectLater(repo.loadExpandedBank(), throwsFormatException);
+    final expandedSource = await rootBundle.loadString(
+      'assets/content/assessment/bank-v2.json',
+    );
+    final legacyRepo = AssessmentRepository(
+      assetBundle: MemoryAssetBundle({
+        'assets/content/assessment/bank-v1.json': expandedSource,
+      }),
+    );
+    await expectLater(legacyRepo.loadBank(), throwsFormatException);
+  });
   test('new and missing age settings default to ages 3+ with full access', () {
     expect(AgeBandValue.parse(null), AgeBand.allAges);
     expect(AgeBand.allAges.value, '3+');
@@ -476,8 +499,47 @@ void main() {
     },
   );
 
+  test('new sessions use expanded bank and legacy sessions resume', () async {
+    final store = MemoryStore();
+    final controller = testController(store);
+    await controller.initialize();
+    controller.createProfile(
+      nickname: 'Version learner',
+      ageBand: AgeBand.allAges,
+      uiLanguage: UiLanguage.chinese,
+    );
+    await controller.startAssessment(AssessmentAnchor.unrestricted);
+    final expanded = await AssessmentRepository().loadExpandedBank();
+    expect(
+      controller.activeAssessmentSession!.bankVersion,
+      expanded.bankVersion,
+    );
+    await Future<void>.delayed(Duration.zero);
+    final legacy = await AssessmentRepository().loadBank();
+    final startedAt = DateTime.utc(2026, 1, 2);
+    final engine = VocabularyAssessmentEngine(
+      bank: legacy,
+      seed: startedAt.microsecondsSinceEpoch,
+      previouslyExposedLemmaIds: const <String>{},
+    );
+    final session = engine.start(
+      AssessmentAnchor.unrestricted,
+      startedAt: startedAt,
+    );
+    final questionId = engine.nextQuestion(session).questionId;
+    final json = jsonDecode(store.value!) as Map<String, dynamic>;
+    final profiles = json['profiles'] as Map<String, dynamic>;
+    final profile = profiles[json['activeProfileId']] as Map<String, dynamic>;
+    profile['activeAssessmentSession'] = session.toJson();
+    store.value = jsonEncode(json);
+    final restored = testController(store);
+    await restored.initialize();
+    expect(restored.storageStatus, StorageStatus.ready);
+    expect(restored.activeAssessmentSession!.bankVersion, legacy.bankVersion);
+    expect(restored.currentAssessmentQuestion!.questionId, questionId);
+  });
   test(
-    'bank mismatch is persisted immediately and stays discarded after two restarts',
+    'unknown assessment bank leaves the save untouched across restarts',
     () async {
       final incompatibleSession = AssessmentSession(
         selectedAnchor: AssessmentAnchor.unrestricted,
@@ -537,29 +599,15 @@ void main() {
         }),
       );
 
+      final raw = store.value;
       final firstRestart = testController(store);
       await firstRestart.initialize();
-      expect(firstRestart.activeAssessmentSession, isNull);
-      expect(
-        firstRestart.assessmentHistory.single.bankVersion,
-        'assessment-proxy-v1-history',
-      );
-      final persistedAfterDiscard =
-          jsonDecode(store.value!) as Map<String, dynamic>;
-      final persistedProfile =
-          (persistedAfterDiscard['profiles']
-                  as Map<String, dynamic>)['profile-mismatch']
-              as Map<String, dynamic>;
-      expect(persistedProfile['activeAssessmentSession'], isNull);
-
+      expect(firstRestart.storageStatus, StorageStatus.contentUnavailable);
+      expect(store.value, raw);
       final secondRestart = testController(store);
       await secondRestart.initialize();
-      expect(secondRestart.activeAssessmentSession, isNull);
-      expect(
-        secondRestart.assessmentHistory.single.bankVersion,
-        'assessment-proxy-v1-history',
-      );
-      expect(secondRestart.activeProfile!.coins, 23);
+      expect(secondRestart.storageStatus, StorageStatus.contentUnavailable);
+      expect(store.value, raw);
     },
   );
 

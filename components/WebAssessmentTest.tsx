@@ -4,7 +4,7 @@ import { Pause, TimerReset } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  loadAssessmentBank,
+  loadAssessmentBank, loadAssessmentBankForVersion,
   loadAssessmentState,
   nextAssessmentQuestion,
   reconcileAssessmentState,
@@ -43,15 +43,14 @@ export function WebAssessmentTest() {
 
   useEffect(() => {
     const controller = new AbortController();
-    loadAssessmentBank(controller.signal)
+    const initial = loadAssessmentState(profile.id);
+    const bankPromise = initial.active ? loadAssessmentBankForVersion(initial.active.bankVersion, controller.signal) : loadAssessmentBank(controller.signal, "expanded");
+    bankPromise
       .then((loaded) => {
         const stored = loadAssessmentState(profile.id);
         const reconciled = reconcileAssessmentState(stored, loaded.bankVersion);
         const active = reconciled.active;
         if (!active || active.bankVersion !== loaded.bankVersion) {
-          if (stored.active) {
-            saveAssessmentState(profile.id, reconciled);
-          }
           router.replace("/assessment");
           return;
         }

@@ -118,82 +118,88 @@ void main() {
   });
 
   test('matches the shared policy-v2 Web/Flutter conformance fixtures', () {
-    final fixture =
-        jsonDecode(
-              File(
-                'assets/content/assessment/policy-v2-parity-fixtures.json',
-              ).readAsStringSync(),
-            )
-            as Map<String, dynamic>;
-    expect(fixture['policyVersion'], 2);
-    expect(fixture['bankVersion'], bank.bankVersion);
-    final startedAt = DateTime.parse(fixture['startedAt'] as String);
+    for (final pair in [
+      (bank, 'assets/content/assessment/policy-v2-parity-fixtures.json'),
+      (
+        AssessmentBank.decode(
+          File('assets/content/assessment/bank-v2.json').readAsStringSync(),
+        ),
+        'assets/content/assessment/expanded-parity-fixtures.json',
+      ),
+    ]) {
+      final candidate = pair.$1;
+      final fixture =
+          jsonDecode(File(pair.$2).readAsStringSync()) as Map<String, dynamic>;
+      expect(fixture['policyVersion'], 2);
+      expect(fixture['bankVersion'], candidate.bankVersion);
+      final startedAt = DateTime.parse(fixture['startedAt'] as String);
 
-    for (final rawCase in fixture['cases'] as List<dynamic>) {
-      final testCase = rawCase as Map<String, dynamic>;
-      final expected = testCase['expected'] as Map<String, dynamic>;
-      final anchor = AssessmentAnchor.values.byName(
-        testCase['anchor'] as String,
-      );
-      final strategy = switch (testCase['strategy']) {
-        'allCorrect' => _AnswerStrategy.allCorrect,
-        'allWrong' => _AnswerStrategy.allWrong,
-        'alternating' => _AnswerStrategy.alternating,
-        final value => throw StateError('Unknown parity strategy: $value'),
-      };
-      final engine = VocabularyAssessmentEngine(
-        bank: bank,
-        seed: (testCase['seed'] as num).toInt(),
-      );
-      var session = engine.start(anchor, startedAt: startedAt);
-      final questionIds = <String>[];
-      while (!session.isComplete) {
-        final question = engine.nextQuestion(session);
-        questionIds.add(question.questionId);
-        final correct = _isCorrectForStrategy(
-          strategy,
-          question,
-          session.responses.length,
+      for (final rawCase in fixture['cases'] as List<dynamic>) {
+        final testCase = rawCase as Map<String, dynamic>;
+        final expected = testCase['expected'] as Map<String, dynamic>;
+        final anchor = AssessmentAnchor.values.byName(
+          testCase['anchor'] as String,
         );
-        session = engine
-            .submit(session, question, _answerFor(question, correct))
-            .session;
-      }
+        final strategy = switch (testCase['strategy']) {
+          'allCorrect' => _AnswerStrategy.allCorrect,
+          'allWrong' => _AnswerStrategy.allWrong,
+          'alternating' => _AnswerStrategy.alternating,
+          final value => throw StateError('Unknown parity strategy: $value'),
+        };
+        final engine = VocabularyAssessmentEngine(
+          bank: candidate,
+          seed: (testCase['seed'] as num).toInt(),
+        );
+        var session = engine.start(anchor, startedAt: startedAt);
+        final questionIds = <String>[];
+        while (!session.isComplete) {
+          final question = engine.nextQuestion(session);
+          questionIds.add(question.questionId);
+          final correct = _isCorrectForStrategy(
+            strategy,
+            question,
+            session.responses.length,
+          );
+          session = engine
+              .submit(session, question, _answerFor(question, correct))
+              .session;
+        }
 
-      final counts = <AssessmentPhase, int>{
-        for (final phase in AssessmentPhase.values)
-          phase: session.responses
-              .where((response) => response.phase == phase)
-              .length,
-      };
-      expect(
-        sha256.convert(utf8.encode(questionIds.join('\n'))).toString(),
-        expected['questionSequenceSha256'],
-        reason: testCase['id'] as String,
-      );
-      expect(session.responses.length, expected['totalScreens']);
-      expect(counts[AssessmentPhase.broad], expected['broadScreens']);
-      expect(counts[AssessmentPhase.adaptive], expected['adaptiveScreens']);
-      expect(counts[AssessmentPhase.wrapUp], expected['wrapUpScreens']);
-      expect(session.multipleChoiceCount, expected['multipleChoiceScored']);
-      expect(
-        double.parse(session.theta.toStringAsFixed(12)),
-        expected['theta'],
-      );
-      expect(
-        double.parse(session.standardError.toStringAsFixed(12)),
-        expected['standardError'],
-      );
-      expect(session.estimate, expected['estimate']);
-      expect(session.estimateLower, expected['estimateLower']);
-      expect(session.estimateUpper, expected['estimateUpper']);
-      expect(session.reliability.name, expected['reliability']);
-      final expectedCoverage = expected['coverage'] as Map<String, dynamic>;
-      for (final key in const ['basic', 'advanced', 'target']) {
+        final counts = <AssessmentPhase, int>{
+          for (final phase in AssessmentPhase.values)
+            phase: session.responses
+                .where((response) => response.phase == phase)
+                .length,
+        };
         expect(
-          session.coverageProfile[key],
-          closeTo((expectedCoverage[key] as num).toDouble(), 1e-15),
+          sha256.convert(utf8.encode(questionIds.join('\n'))).toString(),
+          expected['questionSequenceSha256'],
+          reason: testCase['id'] as String,
         );
+        expect(session.responses.length, expected['totalScreens']);
+        expect(counts[AssessmentPhase.broad], expected['broadScreens']);
+        expect(counts[AssessmentPhase.adaptive], expected['adaptiveScreens']);
+        expect(counts[AssessmentPhase.wrapUp], expected['wrapUpScreens']);
+        expect(session.multipleChoiceCount, expected['multipleChoiceScored']);
+        expect(
+          double.parse(session.theta.toStringAsFixed(12)),
+          expected['theta'],
+        );
+        expect(
+          double.parse(session.standardError.toStringAsFixed(12)),
+          expected['standardError'],
+        );
+        expect(session.estimate, expected['estimate']);
+        expect(session.estimateLower, expected['estimateLower']);
+        expect(session.estimateUpper, expected['estimateUpper']);
+        expect(session.reliability.name, expected['reliability']);
+        final expectedCoverage = expected['coverage'] as Map<String, dynamic>;
+        for (final key in const ['basic', 'advanced', 'target']) {
+          expect(
+            session.coverageProfile[key],
+            closeTo((expectedCoverage[key] as num).toDouble(), 1e-15),
+          );
+        }
       }
     }
   });

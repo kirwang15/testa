@@ -824,6 +824,7 @@ void main() {
       );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('选择一个横向或纵向提示。'), findsNothing);
 
       for (final letter in ['S', 'U', 'N']) {
         final button = find.bySemanticsLabel('字母按钮 $letter').first;
@@ -836,6 +837,7 @@ void main() {
       await tester.ensureVisible(find.text('1 · 横向 · 3'));
       await tester.tap(find.text('1 · 横向 · 3'));
       await tester.pump();
+      expect(find.textContaining('只读'), findsOneWidget);
 
       expect(find.text('sun'), findsOneWidget);
       expect(find.textContaining('英文释义'), findsOneWidget);
@@ -1154,7 +1156,7 @@ void main() {
     final poster = find.byKey(const ValueKey('assessment-result-poster'));
     expect(poster, findsOneWidget);
     expect(tester.getSize(poster), const Size(360, 480));
-    expect(find.textContaining('95% 估算区间：6,100–8,400'), findsWidgets);
+    expect(find.textContaining('模型区间：6,100–8,400'), findsWidgets);
     expect(find.text('雅思'), findsOneWidget);
     expect(find.text('基础高频词汇'), findsWidgets);
     expect(find.text('进阶／学术词汇'), findsWidgets);
@@ -1227,7 +1229,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('本次结果还不够稳定'), findsOneWidget);
+      expect(find.text('作答未通过检查'), findsOneWidget);
       expect(find.textContaining('6,100–8,400'), findsOneWidget);
       expect(find.textContaining('7,200'), findsOneWidget);
       expect(find.text('保存结果海报'), findsNothing);
